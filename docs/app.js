@@ -8,9 +8,9 @@
   const statusMeta = {unreported:['尚未回報','unreported'],done:['已完成','done'],partial:['部分完成','partial'],not_done:['今日未執行','not_done']};
   const state = {client:null,user:null,profile:null,role:null,patient:null,patients:[],selectedPatientId:null,view:'patients',patientView:'today',loginMode:'patient',message:'',error:'',catalog:[],extraCatalog:[],planItems:[],templates:[],dailyTasks:[],recordDate:today(),channel:null,selectedTemplateId:null,credentials:null};
 
-  function notice(){
+  /*function notice(){
     return `<div class="notice"><strong>雲端測試版重要提醒</strong>本版本可連接 Supabase 雲端資料庫，但在院方完成個資、資安、權限與備份審查前，請先使用虛構資料。GitHub Pages 網站程式碼公開可見；病人資料只應儲存在設有 RLS 的 Supabase 資料庫。不要將 service role key 或資料庫密碼放入 GitHub。</div>`;
-  }
+  }*/
   function header(){return `<header class="topbar"><div class="brand"><div class="brandmark">✋</div><div><h1>GRASP 居家上肢復健</h1><p>練習手冊與每日完成追蹤・雲端版</p></div></div><span class="badge">Supabase 雲端資料庫</span></header>`;}
   function flash(){const credential=state.credentials?`<div class="notice-success" role="status"><strong>請立即抄錄登入資料</strong><div>個案編號：<b>${esc(state.credentials.serial)}</b></div><div>登入密碼：<b>${esc(state.credentials.password)}</b></div><p class="tiny">密碼只在建立／重設後暫時顯示；請抄錄後關閉。</p><button class="btn btn-secondary btn-sm" data-action="clear-credentials" style="margin-top:8px">已完成抄錄／關閉</button></div>`:'';return credential+(state.message?`<div class="notice-success" role="status">${esc(state.message)}</div>`:state.error?`<div class="notice-error" role="alert">${esc(state.error)}</div>`:'');}
   function setMessage(m){state.message=m;state.error='';render();setTimeout(()=>{if(state.message===m){state.message='';render();}},3500);}
