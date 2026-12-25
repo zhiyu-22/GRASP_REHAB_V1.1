@@ -98,7 +98,7 @@
     });
     ch.on('postgres_changes',{event:'*',schema:'public',table:'patients'},async payload=>{
       if(state.role==='therapist')await loadTherapist();
-      else if(state.role==='patient' && payload.new?.id===state.patient?.id){const {data}=await state.client.from('patients').select('*').eq('id',state.patient.id).single();if(data){state.patient=data;render();}}
+      else if(state.role==='patient' && payload.new?.id===state.patient?.id){const {data}=await state.client.from('patients').select('*').eq('id',state.patient.id).single();if(data){state.patient=data;await refreshPatientTasks(false);render();}}
     });
     ch.on('postgres_changes',{event:'*',schema:'public',table:'patient_plan_items'},async payload=>{
       if(state.role==='therapist' && payload.new?.patient_id===state.selectedPatientId)await loadSelectedPatient();
@@ -223,6 +223,17 @@
     state.patient={...state.patient,...payload};state.patients=state.patients.map(p=>p.id===state.patient.id?state.patient:p);setMessage('評估與分級已儲存，病人端將同步更新。');
   }
 
+  async function todayHasReportedTasks(patientId){
+    const {data,error}=await state.client.from('daily_tasks').select('status,reported_at').eq('patient_id',patientId).eq('task_date',today());
+    if(error)throw error;
+    return (data||[]).some(row=>row.status!=='unreported'||Boolean(row.reported_at));
+  }
+  function planSavedMessage(hasReports){
+    return hasReports
+      ? '方案已儲存。因今天已有活動回報，為保留當日紀錄，病人今天仍會看到原方案；新方案從明天開始套用。'
+      : '方案已儲存。今天尚未有活動回報，病人今天的活動清單已同步更新；請重新整理或重新進入頁面查看。';
+  }
+
   async function savePlan(form){
     const d=new FormData(form),selected=[...new Set(d.getAll('plan_item').map(String))],items=[];
     for(let i=0;i<selected.length;i++){
@@ -233,8 +244,9 @@
       if((repetitions!==null&&(!Number.isInteger(repetitions)||repetitions<1))||(sets!==null&&(!Number.isInteger(sets)||sets<1)))throw new Error('次數與組數必須是大於 0 的整數。');
       items.push({kind,activity_id,repetitions,sets,note:String(d.get(`note_${key}`)||'').trim(),sort_order:i});
     }
+    const hasReports=await todayHasReportedTasks(state.patient.id);
     const {error}=await state.client.rpc('save_patient_plan',{p_patient_id:state.patient.id,p_items:items});if(error)throw error;
-    await loadSelectedPatient(false);setMessage('個案方案已儲存。每日任務會保留已建立的歷史快照，新設定會套用到之後新建立的每日任務。');
+    await loadSelectedPatient(false);setMessage(planSavedMessage(hasReports));
   }
 
   async function createTemplate(form){
@@ -251,9 +263,10 @@
   }
   async function applyTemplate(id){
     const t=state.templates.find(x=>x.id===id);if(!t||!state.patient)throw new Error('請選取範本及個案。');
-    if(!confirm(`確定將「${t.name}」套用至「${state.patient.display_name}」？目前尚未回報的每日任務快照不會被改寫，新方案套用到後續新建立的每日任務。`))return;
+    if(!confirm(`確定將「${t.name}」套用至「${state.patient.display_name}」？若今天尚無任何回報，今天的任務也會同步更新；若今天已有回報，則保留今天紀錄並從明天開始使用新方案。`))return;
+    const hasReports=await todayHasReportedTasks(state.patient.id);
     const {error}=await state.client.rpc('save_patient_plan',{p_patient_id:state.patient.id,p_items:t.content||[]});if(error)throw error;
-    await loadSelectedPatient(false);setMessage(`已將「${t.name}」套用到個案。`);
+    await loadSelectedPatient(false);setMessage(`已將「${t.name}」套用到個案。${planSavedMessage(hasReports)}`);
   }
 
   async function saveLibraryForm(form){
@@ -290,9 +303,10 @@
       const a=kind==='grasp'?state.catalog.find(x=>x.id===activity_id):state.extraCatalog.find(x=>x.id===activity_id);
       items.push({kind,activity_id,repetitions,sets,note:String(d.get(`note_${key}`)||'').trim(),sort_order:i,name_snapshot:a?.name||activity_id});
     }
+    const hasReports=await todayHasReportedTasks(state.patient.id);
     const {error:saveError}=await state.client.rpc('save_patient_plan',{p_patient_id:state.patient.id,p_items:items});if(saveError)throw saveError;
     const {data,error}=await state.client.from('plan_templates').insert({clinic_id:state.profile.clinic_id,name,description:'由目前個案方案建立；套用前請依個案評估確認。',content:items,created_by:state.user.id}).select().single();if(error)throw error;
-    state.templates.push(data);state.selectedTemplateId=data.id;state.planItems=items;state.view='templates';setMessage(`已將目前表單設定儲存並加入範本「${name}」。`);
+    state.templates.push(data);state.selectedTemplateId=data.id;state.planItems=items;state.view='templates';setMessage(`已將目前表單設定儲存並加入範本「${name}」。${planSavedMessage(hasReports)}`);
   }
 
   root.addEventListener('submit',async e=>{
